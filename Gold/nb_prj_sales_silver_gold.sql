@@ -1,0 +1,123 @@
+-- Databricks notebook source
+-- MAGIC %python
+-- MAGIC dbutils.widgets.dropdown(name ="environment",defaultValue = "dev",choices = ["dev","qa","prod"],label ="Select Environment")
+-- MAGIC env = dbutils.widgets.get("environment")
+-- MAGIC print(env)
+-- MAGIC
+-- MAGIC dbutils.widgets.text(name = "catalog",defaultValue = f"saleslake_{env}",label = "Catalog Name")
+-- MAGIC catalog_name = dbutils.widgets.get("catalog")
+-- MAGIC print(catalog_name)
+-- MAGIC
+-- MAGIC dbutils.widgets.text(name = "Schema",defaultValue = f"gold_{env}" ,label = "Schema Name")
+-- MAGIC schema_name = dbutils.widgets.get("Schema")
+-- MAGIC print(schema_name)
+-- MAGIC
+-- MAGIC from datetime import date 
+-- MAGIC dbutils.widgets.text(name ="file_run_date",defaultValue = str(date.today()),label = "batch_date")
+-- MAGIC batch_date =dbutils.widgets.get("file_run_date")
+-- MAGIC print(batch_date)
+-- MAGIC
+-- MAGIC
+-- MAGIC
+-- MAGIC
+-- MAGIC
+
+-- COMMAND ----------
+
+-- MAGIC %python
+-- MAGIC goldtablename = f"saleslake_{env}.gold_{env}.refinedsales"
+-- MAGIC print(goldtablename)
+-- MAGIC silvertablename = f"saleslake_{env}.silver_{env}.cleanedsales"
+-- MAGIC print(silvertablename)
+
+-- COMMAND ----------
+
+-- MAGIC %python
+-- MAGIC spark.sql(f"""MERGE INTO {goldtablename} AS tgt
+-- MAGIC USING (
+-- MAGIC     SELECT * FROM {silvertablename}
+-- MAGIC         WHERE ingest_ts > (
+-- MAGIC                     SELECT coalesce(MAX(last_updt_ts),to_timestamp('1990-01-01','yyyy-MM-dd')) 
+-- MAGIC                     FROM {goldtablename}
+-- MAGIC                     )
+-- MAGIC ) AS src
+-- MAGIC ON tgt.sale_id = src.sale_id
+-- MAGIC -- When record exists but something changed --> UPDATE (SCD Type 1)
+-- MAGIC WHEN MATCHED AND (
+-- MAGIC     tgt.sale_id <> src. sale_id OR
+-- MAGIC    tgt.product_id <> src.product_id OR
+-- MAGIC   tgt.store_id	<> src.store_id OR
+-- MAGIC   tgt.customer_id <> src.customer_id OR
+-- MAGIC   tgt.region_id	<> src.region_id OR
+-- MAGIC   tgt.quantity	<> src.quantity OR
+-- MAGIC   tgt.unit_price <> src.unit_price OR
+-- MAGIC   tgt.gross_amount <> src.gross_amount OR
+-- MAGIC   tgt.discount_code	<> src.discount_code OR
+-- MAGIC   tgt.discount_amount	<> src.discount_amount OR
+-- MAGIC   tgt.net_amount	<> src.net_amount  OR
+-- MAGIC   tgt.cost_amount	<> src.cost_amount OR
+-- MAGIC   tgt.sale_date <> src.sale_date OR
+-- MAGIC   tgt.payment_method <> src.payment_method OR
+-- MAGIC   tgt.channel <> src.channel
+-- MAGIC )
+-- MAGIC THEN UPDATE SET
+-- MAGIC     tgt.sale_id  = src.sale_id ,
+-- MAGIC    tgt.product_id = src.product_id ,
+-- MAGIC   tgt.store_id	= src.store_id ,
+-- MAGIC   tgt.customer_id = src.customer_id ,
+-- MAGIC   tgt.region_id	= src.region_id ,
+-- MAGIC   tgt.quantity	= src.quantity ,
+-- MAGIC   tgt.unit_price = src.unit_price ,
+-- MAGIC   tgt.gross_amount = src.gross_amount ,
+-- MAGIC   tgt.discount_code	= src.discount_code ,
+-- MAGIC   tgt.discount_amount	= src.discount_amount ,
+-- MAGIC   tgt.net_amount	= src.net_amount  ,
+-- MAGIC   tgt.cost_amount	= src.cost_amount ,
+-- MAGIC   tgt.sale_date = src.sale_date ,
+-- MAGIC   tgt.payment_method = src.payment_method ,
+-- MAGIC   tgt.channel = src.channel,
+-- MAGIC   tgt.last_updt_ts = current_timestamp()
+-- MAGIC
+-- MAGIC WHEN NOT MATCHED THEN INSERT (
+-- MAGIC     sale_id  , 
+-- MAGIC    product_id ,
+-- MAGIC   store_id	,
+-- MAGIC   customer_id	,
+-- MAGIC   region_id	,
+-- MAGIC   quantity	,
+-- MAGIC   unit_price ,
+-- MAGIC   gross_amount ,
+-- MAGIC   discount_code	 ,
+-- MAGIC   discount_amount	,
+-- MAGIC   net_amount	,
+-- MAGIC   cost_amount	,
+-- MAGIC   sale_date ,
+-- MAGIC   payment_method	,
+-- MAGIC   channel ,
+-- MAGIC     initial_load_ts,
+-- MAGIC     last_updt_ts
+-- MAGIC )
+-- MAGIC VALUES (
+-- MAGIC     src.sale_id  , 
+-- MAGIC    src.product_id ,
+-- MAGIC   src.store_id	,
+-- MAGIC   src.customer_id	,
+-- MAGIC   src.region_id	,
+-- MAGIC   src.quantity	,
+-- MAGIC   src.unit_price ,
+-- MAGIC   src.gross_amount ,
+-- MAGIC   src.discount_code	 ,
+-- MAGIC   src.discount_amount	,
+-- MAGIC   src.net_amount	,
+-- MAGIC   src.cost_amount	,
+-- MAGIC   src.sale_date ,
+-- MAGIC   src.payment_method	,
+-- MAGIC   src.channel ,
+-- MAGIC     current_timestamp(),
+-- MAGIC     current_timestamp()
+-- MAGIC )
+-- MAGIC """)
+
+-- COMMAND ----------
+
+select * from saleslake_dev.gold_dev.refinedsales
